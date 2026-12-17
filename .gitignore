@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+dist/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Publish / diagnostic logs
+audio.log
+classic.log
+setdefault.log
+gatt.log
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
