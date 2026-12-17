@@ -368,7 +368,7 @@ public sealed class Z407BleClient : IDisposable
         }
     }
 
-    // ── Comandos Z407 (mismos códigos que la app original) ──────────────────
+    // ── Comandos Z407 (códigos del protocolo GATT fdc2) ─────────────────────
     public Task<bool> VolumeUpAsync(CancellationToken ct = default) => SendCommandAsync("8002", ct);
     public Task<bool> VolumeDownAsync(CancellationToken ct = default) => SendCommandAsync("8003", ct);
     public Task<bool> PlayPauseAsync(CancellationToken ct = default) => SendCommandAsync("8004", ct);
