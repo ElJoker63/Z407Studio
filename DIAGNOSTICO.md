@@ -9,7 +9,7 @@
 
 ## Resumen ejecutivo
 
-El problema **no es la interfaz de la app Flet**: el enlace **Bluetooth Classic A2DP** (el que transporta el audio) se está cayendo y reconectando a nivel de Windows/Bluetooth. El endpoint de reproducción del Z407 pasa por `Activo → Desconectado (unplugged) → No presente → Activo` una y otra vez. Cuando eso ocurre, Windows cambia la salida predeterminada a otro dispositivo (en la prueba controlada saltó a *Altavoces (Steam Streaming Speakers)*) y el usuario percibe "silencio" aunque el altavoz siga encendido.
+El problema **no es la interfaz de la app**: el enlace **Bluetooth Classic A2DP** (el que transporta el audio) se está cayendo y reconectando a nivel de Windows/Bluetooth. El endpoint de reproducción del Z407 pasa por `Activo → Desconectado (unplugged) → No presente → Activo` una y otra vez. Cuando eso ocurre, Windows cambia la salida predeterminada a otro dispositivo (en la prueba controlada saltó a *Altavoces (Steam Streaming Speakers)*) y el usuario percibe "silencio" aunque el altavoz siga encendido.
 
 **Principal sospechoso encontrado:** la **suspensión selectiva USB** estaba activada en el plan de energía (`AC = 1`) y el radio Bluetooth Intel es un dispositivo USB con `DeviceSelectiveSuspended = 1`. Windows puede suspender el radio cuando está ocioso, tumbando el perfil A2DP. Ya se desactivó desde Z407 Studio.
 
@@ -79,9 +79,9 @@ Resultado: el endpoint `Auriculares (Logi Z407)` volvió a estado activo y termi
 - **Evento BTHUSB 18:** Windows avisa de que no puede guardar claves de enlace en el adaptador local (afecta a teclados BT en el arranque/BIOS, no al audio).
 - **Reanudación:** al volver de suspensión, Windows re-enumera todos los endpoints de audio; A2DP puede tardar o no recuperar el stream. La app cubre este caso con la auto-reparación.
 
-### 6. La app Flet no era la causa raíz
+### 6. La app de control no era la causa raíz
 
-El código original (`main.py`) usaba `bleak` para el servicio GATT remoto del Z407 y `pyautogui` para teclas del PC. El servicio GATT (`fdc2`) es independiente del perfil A2DP clásico. La app Flet podía contribuir indirectamente (una conexión BLE extra, o el bucle de escaneo cada 5 s si se perdía la conexión), pero los eventos de caída de A2DP están en el stack de audio de Windows. Aun así, se recomienda **no ejecutar ambas apps a la vez**: el Z407 solo admite una conexión BLE remota y dos clientes compitiendo pueden desconectarse mutuamente.
+El control del Z407 usa el servicio GATT remoto (`fdc2`) por BLE, que es independiente del perfil A2DP clásico que transporta el audio. Una app de control puede contribuir indirectamente (una conexión BLE extra, o un bucle de escaneo agresivo si se pierde la conexión), pero los eventos de caída de A2DP están en el stack de audio de Windows. Aun así, conviene **no usar dos clientes BLE a la vez**: el Z407 solo admite una conexión BLE remota y dos clientes compitiendo pueden desconectarse mutuamente.
 
 ---
 

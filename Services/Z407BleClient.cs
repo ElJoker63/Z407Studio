@@ -13,8 +13,7 @@ namespace Z407Control.Services;
 
 /// <summary>
 /// Cliente GATT BLE para el servicio remoto propietario del Logitech Z407.
-/// Mantiene un bucle de reconexión y expone comandos con el mismo protocolo
-/// que usaba la app original de Flet/Bleak.
+/// Mantiene un bucle de reconexión y expone los comandos del protocolo GATT fdc2.
 /// </summary>
 public sealed class Z407BleClient : IDisposable
 {
