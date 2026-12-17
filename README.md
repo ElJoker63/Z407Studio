@@ -2,7 +2,7 @@
 
 Control remoto nativo para Windows del sistema de altavoces **Logitech Z407**, reescrito en **C# / WPF (.NET 10)** como reemplazo de la app Flet + Python. Incluye diagnóstico del enlace Bluetooth A2DP y reparación automática de los cortes de audio.
 
-![Z407 Studio](Assets/preview.png)
+![Z407 Studio](Assets/preview.png?v=2)
 
 ## Por qué C# / WPF
 
