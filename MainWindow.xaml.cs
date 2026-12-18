@@ -98,6 +98,10 @@ public partial class MainWindow : Window
     private DateTime _lastDefaultRestoreAttempt = DateTime.MinValue;
     private DateTime _lastDriftLog = DateTime.MinValue;
     private bool _driftAnnounced;
+    // Vigilancia de "enlace sano pero sin audio": primer sonido tras un silencio largo
+    // (reafirma la entrada Bluetooth del altavoz).
+    private DateTime _lastZ407SoundAt = DateTime.MinValue;
+    private DateTime _lastInputNudgeAt = DateTime.MinValue;
     // Vigilancia silenciosa del enlace Bluetooth clásico (sin tocar el volumen).
     private ClassicLinkMonitor? _classicLink;
     private bool? _classicWasConnected;
@@ -330,6 +334,8 @@ public partial class MainWindow : Window
         _ = _media.StartAsync();
         UpdateMediaUi();
 
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
         RefreshPowerUi();
         SetupTray();
         _log.Add(LogLevel.Info, "Z407 Studio iniciado · buscando el altavoz");
@@ -370,6 +376,7 @@ public partial class MainWindow : Window
         _visTimer = null;
         _updateTimer?.Stop();
         _updateTimer = null;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _cts.Cancel();
         if (_tray is not null)
         {
@@ -827,6 +834,7 @@ public partial class MainWindow : Window
             // Lectura silenciosa del enlace clásico (A2DP/AVRCP): no envía nada al altavoz.
             try { _classicLink?.Refresh(); } catch { }
             UpdateClassicLinkWatchdog(snap, now);
+            UpdateSilenceWatchdog(snap, now);
         }
         catch (Exception ex)
         {
@@ -1052,6 +1060,80 @@ public partial class MainWindow : Window
         {
             _log.Add(LogLevel.Warn, "Enlace clásico caído con el endpoint activo: auto-reparando.");
             _ = RunRepairAsync(auto: true);
+        }
+    }
+
+    /// <summary>
+    /// El Z407 puede quedarse "mudo" con el enlace A2DP conectado y Windows
+    /// reproduciendo (entrada equivocada o amplificador dormido). Windows lo da
+    /// todo por bueno, así que reafirmamos la entrada Bluetooth en el primer
+    /// sonido tras un silencio largo, sin reiniciar el perfil ni tocar el volumen.
+    /// </summary>
+    private void UpdateSilenceWatchdog(AudioSnapshot snap, DateTime now)
+    {
+        if (!snap.Z407Active || snap.Z407EndpointId is null)
+            return;
+
+        bool hasSignal = CoreAudioService.TryGetPeak(snap.Z407EndpointId, out float peak) && peak > 0.02f;
+        if (!hasSignal)
+            return;
+
+        if ((now - _lastZ407SoundAt).TotalMinutes >= 10 &&
+            (now - _lastInputNudgeAt).TotalMinutes >= 10 &&
+            snap.Z407IsDefault && _ble.IsReady && !_repairing &&
+            string.Equals(_selectedInput, "bluetooth", StringComparison.OrdinalIgnoreCase))
+        {
+            _lastInputNudgeAt = now;
+            _ = NudgeBluetoothInputAsync("Primer audio tras un silencio largo: entrada Bluetooth reafirmada.");
+        }
+
+        _lastZ407SoundAt = now;
+    }
+
+    private async Task NudgeBluetoothInputAsync(string reason)
+    {
+        try
+        {
+            if (!_ble.IsReady)
+                return;
+
+            if (await _ble.InputBluetoothAsync())
+                _log.Add(LogLevel.Info, reason);
+        }
+        catch
+        {
+            // el aviso es best-effort; la reparación completa sigue disponible
+        }
+    }
+
+    private async void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume)
+            return;
+
+        // Tras suspender, Windows puede dejar el enlace "conectado" pero mudo.
+        _lastZ407SoundAt = DateTime.MinValue;
+        _lastInputNudgeAt = DateTime.MinValue;
+        _ = Dispatcher.BeginInvoke(new Action(() => { _ = ResumeAudioCheckAsync(); }));
+    }
+
+    private async Task ResumeAudioCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            var snap = CoreAudioService.GetSnapshot();
+            if (snap.Z407Active && snap.Z407IsDefault && _ble.IsReady &&
+                string.Equals(_selectedInput, "bluetooth", StringComparison.OrdinalIgnoreCase))
+            {
+                _lastInputNudgeAt = DateTime.Now;
+                _lastZ407SoundAt = DateTime.Now;
+                await NudgeBluetoothInputAsync("Equipo reanudado: entrada Bluetooth reafirmada.");
+            }
+        }
+        catch
+        {
+            // vigilancia opcional
         }
     }
 

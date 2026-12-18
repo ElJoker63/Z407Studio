@@ -4,7 +4,7 @@ Aplicación de escritorio nativa para Windows que controla el sistema de altavoc
 
 Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para Windows 10/11 x64.
 
-![Z407 Studio](Assets/preview.png?v=6)
+![Z407 Studio](Assets/preview.png?v=7)
 
 ## Características
 
@@ -19,7 +19,7 @@ Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para W
 | **Multimedia del PC** | Detecta la sesión multimedia activa de Windows (SMTC), la misma que alimenta la notificación de multimedia: título, artista, app y estado, con play/pausa/anterior/siguiente reales. |
 | **Visualizador real** | Captura el audio que está sonando en la salida predeterminada (WASAPI loopback) y calcula un espectro FFT de 12 bandas. Las barras bailan con la canción; el subwoofer, los satélites y el icono del dial se mueven según graves, medios y energía. |
 | **Diagnóstico de enlace** | Estado A2DP, salida actual, caídas de hoy, última caída y log de actividad. |
-| **Auto-reparación** | Toggles de auto-reparar A2DP y devolver la salida al Z407; botón **REPARAR AUDIO**. |
+| **Auto-reparación** | Toggles de auto-reparar A2DP y devolver la salida al Z407; botón **REPARAR AUDIO**. Al primer audio tras 10 min de silencio reafirma la entrada Bluetooth del altavoz; si el reproductor está activo pero el Z407 no recibe señal, reinicia el audio solo; al volver de suspensión también reafirma la entrada. |
 | **Energía USB** | Muestra y permite activar/desactivar la suspensión selectiva USB del plan de energía (causa conocida de cortes en radios Intel). |
 | **Bandeja** | Cerrar guarda en bandeja; doble clic o segunda instancia reabre. Menú con volumen, play/pausa, reparar, inicio con Windows, buscar actualizaciones, reset de fábrica y salida. |
 | **Actualizaciones** | Comprueba GitHub Releases al arrancar y cada 12 h. Si hay versión nueva muestra un aviso para **actualizar ahora** o **aplazar** 12 h; si está en la bandeja avisa con una notificación y deja la entrada «Actualización vX disponible…» en el menú. La descarga verifica el SHA-256 y reemplaza el `.exe` reiniciándose sola. |
@@ -77,6 +77,8 @@ Cuando el Z407 se queda sin audio, casi siempre es el **perfil A2DP** (Bluetooth
 3. **Enlace Bluetooth clásico caído con endpoint activo**: consulta el estado del enlace clásico vía WinRT (`BluetoothDevice.ConnectionStatus`); si está caído más de 3 s con el endpoint aún "activo" y el BLE respondiendo, reinicia el perfil A2DP.
 
 Toda la vigilancia es lectura pasiva: no envía comandos al altavoz ni mueve el volumen, así que nunca aparece el OSD de volumen de Windows. La auto-reparación tiene cooldown de 35 s y un máximo de 3 intentos por caída para evitar bucles. El botón manual **REPARAR AUDIO** ejecuta el mismo ciclo y, si hace falta, se relanza con UAC solo para ese paso (`--repair-a2dp <dir>`).
+
+Además cubre el caso de **enlace sano pero altavoz mudo**, que Windows no puede detectar: al primer sonido después de ≥10 minutos de silencio reafirma la entrada Bluetooth por BLE (`8101`); si el reproductor sigue activo pero el endpoint del Z407 no recibe señal durante 20 s, reinicia el perfil A2DP solo; y al volver de una suspensión vuelve a reafirmar la entrada Bluetooth. Si el altavoz estaba en AUX/USB o su amplificador dormido, esto lo devuelve al audio sin tocar el volumen ni el emparejamiento.
 
 El informe de diagnóstico del corte de audio y las pruebas realizadas están en **[DIAGNOSTICO.md](DIAGNOSTICO.md)**.
 
