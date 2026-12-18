@@ -353,7 +353,7 @@
                         </Button>
                     </StackPanel>
 
-                    <TextBlock Grid.Row="7" Text="GATT fdc2 · AVRCP · v1.0" FontFamily="{StaticResource MonoFont}"
+                    <TextBlock x:Name="VersionText" Grid.Row="7" Text="GATT fdc2 · AVRCP" FontFamily="{StaticResource MonoFont}"
                                FontSize="9" Foreground="#3A414D" VerticalAlignment="Bottom"
                                HorizontalAlignment="Left" Margin="0,0,0,2"/>
                 </Grid>

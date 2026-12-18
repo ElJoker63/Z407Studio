@@ -104,6 +104,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        VersionText.Text = $"GATT fdc2 · AVRCP · v{AppVersion()}";
+
         _settings = SettingsService.Load();
         _log = new ActivityLog(Dispatcher);
         _selectedVolume = Math.Clamp(_settings.SpeakerVolume, 0, 100);
@@ -478,6 +480,12 @@ public partial class MainWindow : Window
     }
 
     private Brush Res(string key) => (Brush)FindResource(key);
+
+    private static string AppVersion()
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        return version is null ? "—" : $"{version.Major}.{version.Minor}.{version.Build}";
+    }
 
     // ── Bandeja del sistema ─────────────────────────────────────────────────
     private void SetupTray()
@@ -1574,7 +1582,7 @@ public partial class MainWindow : Window
     private void BtnCopyDiag_Click(object sender, RoutedEventArgs e)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Z407 Studio — diagnóstico");
+        sb.AppendLine($"Z407 Studio v{AppVersion()} — diagnóstico");
         sb.AppendLine($"Fecha: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"Sistema: {RuntimeInformation.OSDescription}");
         sb.AppendLine($"BLE: estado={_ble.State} ready={_ble.IsReady} dir={_ble.CachedAddressHex ?? "—"} rssi={_ble.LastRssi}");

@@ -4,7 +4,7 @@ Aplicación de escritorio nativa para Windows que controla el sistema de altavoc
 
 Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para Windows 10/11 x64.
 
-![Z407 Studio](Assets/preview.png?v=4)
+![Z407 Studio](Assets/preview.png?v=5)
 
 ## Características
 
