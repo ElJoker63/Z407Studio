@@ -28,6 +28,8 @@ public partial class MainWindow : Window
 {
     private readonly Z407BleClient _ble = new();
     private readonly MediaSessionService _media = new();
+    private readonly AudioSpectrumService _spectrum = new();
+    private readonly List<ScaleTransform> _visBars = new();
     private readonly AppSettings _settings;
     private readonly ActivityLog _log;
     private readonly ObservableCollection<LogEntry> _recentLogs = new();
@@ -50,6 +52,8 @@ public partial class MainWindow : Window
     private bool _trayHintShown;
     private bool _speakerPlaying;
     private bool _mediaAnimating;
+    private DispatcherTimer? _visTimer;
+    private string? _visEndpointId;
 
     private int _selectedVolume;
     private int _selectedBass;
@@ -201,7 +205,7 @@ public partial class MainWindow : Window
         ApplyMediaAnimation(media.IsPlaying);
     }
 
-    /// <summary>Anima los drivers del dibujo, el icono del dial y el ecualizador solo mientras suena algo.</summary>
+    /// <summary>Los LEDs aceleran su pulso mientras la sesión multimedia está reproduciendo.</summary>
     private void ApplyMediaAnimation(bool playing)
     {
         if (playing == _mediaAnimating)
@@ -211,80 +215,74 @@ public partial class MainWindow : Window
 
         if (playing)
         {
-            PulseScale(SatDriverLScale, 1.0, 1.10, 620, 0);
-            PulseScale(SatDriverRScale, 1.0, 1.10, 620, 130);
-            PulseScale(SubConeScale, 1.0, 1.035, 900, 0);
-            PulseScale(DialSpeakerScale, 1.0, 1.18, 520, 0);
-            PulseEq();
             AnimatePulse(SatLedL, 0.35, 1.0, 620);
             AnimatePulse(SatLedR, 0.35, 1.0, 620);
             AnimatePulse(SubLed, 0.5, 1.0, 780);
         }
         else
         {
-            StopScale(SatDriverLScale);
-            StopScale(SatDriverRScale);
-            StopScale(SubConeScale);
-            StopScale(DialSpeakerScale);
-            StopEq();
             AnimatePulse(SatLedL, 0.3, 1.0, 1700);
             AnimatePulse(SatLedR, 0.3, 1.0, 1700);
             AnimatePulse(SubLed, 0.4, 1.0, 2100);
         }
     }
 
-    private static void PulseScale(ScaleTransform scale, double from, double to, int milliseconds, int delayMs)
+    // ── Visualizador (espectro real del audio de Windows) ──────────────────
+    private void BuildVisualizer()
     {
-        var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+        MediaEq.Children.Clear();
+        _visBars.Clear();
+
+        var accent = Res("AccentBrush");
+        for (int i = 0; i < AudioSpectrumService.BandCount; i++)
         {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            BeginTime = TimeSpan.FromMilliseconds(delayMs),
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
-    }
-
-    private static void StopScale(ScaleTransform scale)
-    {
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        scale.ScaleX = 1;
-        scale.ScaleY = 1;
-    }
-
-    private void PulseEq()
-    {
-        PulseBar(MediaBar1Scale, 0.2, 1.0, 460, 0);
-        PulseBar(MediaBar2Scale, 0.3, 0.9, 380, 90);
-        PulseBar(MediaBar3Scale, 0.2, 0.85, 520, 40);
-        PulseBar(MediaBar4Scale, 0.3, 1.0, 430, 150);
-    }
-
-    private static void PulseBar(ScaleTransform scale, double from, double to, int milliseconds, int delayMs)
-    {
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+            var scale = new ScaleTransform(1, 0.12);
+            var bar = new System.Windows.Shapes.Rectangle
             {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever,
-                BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-            });
+                Width = 2.6,
+                Height = 18,
+                RadiusX = 1,
+                RadiusY = 1,
+                Fill = accent,
+                Opacity = 0.45 + 0.55 * (i / (double)(AudioSpectrumService.BandCount - 1)),
+                RenderTransformOrigin = new Point(0.5, 1),
+                RenderTransform = scale,
+                Margin = new Thickness(i == 0 ? 0 : 1.4, 0, 0, 0)
+            };
+            MediaEq.Children.Add(bar);
+            _visBars.Add(scale);
+        }
     }
 
-    private void StopEq()
+    private void UpdateVisualizer()
     {
-        StopBar(MediaBar1Scale, 0.25);
-        StopBar(MediaBar2Scale, 0.4);
-        StopBar(MediaBar3Scale, 0.3);
-        StopBar(MediaBar4Scale, 0.5);
+        if (!_uiReady || _visBars.Count == 0)
+            return;
+
+        var frame = _spectrum.SampleFrame();
+
+        for (int i = 0; i < _visBars.Count && i < frame.Bands.Length; i++)
+        {
+            float band = Math.Clamp(frame.Bands[i], 0f, 1f);
+            _visBars[i].ScaleY = 0.12 + 0.88 * Math.Pow(band, 0.9);
+        }
+
+        double bass = frame.Bass;
+        double mid = frame.Mid;
+        double high = frame.High;
+        double energy = frame.Energy;
+
+        // Los altavoces dibujados y el icono del dial siguen la energía real:
+        // el subwoofer responde a los graves y los satélites a medios/agudos.
+        SetScale(SatDriverLScale, 1.0 + 0.11 * (0.7 * mid + 0.3 * high));
+        SetScale(SatDriverRScale, 1.0 + 0.11 * (0.6 * mid + 0.4 * bass));
+        SetScale(SubConeScale, 1.0 + 0.14 * bass);
+        SetScale(DialSpeakerScale, 1.0 + 0.20 * energy);
     }
 
-    private static void StopBar(ScaleTransform scale, double value)
+    private static void SetScale(ScaleTransform scale, double value)
     {
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        scale.ScaleX = value;
         scale.ScaleY = value;
     }
 
@@ -326,6 +324,11 @@ public partial class MainWindow : Window
         SetupTray();
         _log.Add(LogLevel.Info, "Z407 Studio iniciado · buscando el altavoz");
 
+        BuildVisualizer();
+        _visTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _visTimer.Tick += (_, __) => UpdateVisualizer();
+        _visTimer.Start();
+
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += async (_, __) => await RefreshAsync();
         _timer.Start();
@@ -348,6 +351,8 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _timer?.Stop();
+        _visTimer?.Stop();
+        _visTimer = null;
         _cts.Cancel();
         if (_tray is not null)
         {
@@ -359,6 +364,7 @@ public partial class MainWindow : Window
         try { _classicLink?.Dispose(); } catch { }
         _classicLink = null;
         try { _media.Dispose(); } catch { }
+        try { _spectrum.Dispose(); } catch { }
         _ble.Dispose();
         _cts.Dispose();
         base.OnClosed(e);
@@ -598,6 +604,7 @@ public partial class MainWindow : Window
             UpdateAudioStateMachine(snap, now);
             _snapshot = snap;
             UpdateAudioUi(snap);
+            UpdateSpectrumSource(snap);
 
             if ((now - _lastRegistryRead).TotalMilliseconds > 2000)
             {
@@ -630,6 +637,20 @@ public partial class MainWindow : Window
         finally
         {
             _refreshing = false;
+        }
+    }
+
+    /// <summary>El visualizador captura la salida predeterminada actual; si cambia, reinicia la captura.</summary>
+    private void UpdateSpectrumSource(AudioSnapshot snap)
+    {
+        if (!string.Equals(_visEndpointId, snap.DefaultEndpointId, StringComparison.OrdinalIgnoreCase))
+        {
+            _visEndpointId = snap.DefaultEndpointId;
+            _spectrum.Restart();
+        }
+        else
+        {
+            _spectrum.EnsureRunning();
         }
     }
 
@@ -1570,6 +1591,7 @@ public partial class MainWindow : Window
         sb.AppendLine(media.HasSession
             ? $"Multimedia: '{media.Title}' — {media.Subtitle} ({(media.IsPlaying ? "reproduciendo" : "en pausa")})"
             : "Multimedia: sin sesión SMTC activa");
+        sb.AppendLine($"Visualizador loopback: capturando={_spectrum.IsCapturing} formato={_spectrum.FormatInfo}");
         sb.AppendLine();
         sb.Append(_log.BuildPlainText());
 

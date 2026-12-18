@@ -4,7 +4,7 @@ Aplicación de escritorio nativa para Windows que controla el sistema de altavoc
 
 Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para Windows 10/11 x64.
 
-![Z407 Studio](Assets/preview.png?v=3)
+![Z407 Studio](Assets/preview.png?v=4)
 
 ## Características
 
@@ -16,7 +16,8 @@ Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para W
 | **Entrada de audio** | Cambio entre Bluetooth, AUX (3.5 mm) y USB, y botón de emparejamiento Bluetooth. |
 | **Graves** | Subir / bajar graves por BLE con barra de 16 niveles y calibración **Mín / Máx** para fijar los extremos reales del dial. |
 | **Salida del PC** | Nombre de la salida predeterminada, slider de volumen real, mute y botón **Usar Z407**. |
-| **Multimedia del PC** | Detecta la sesión multimedia activa de Windows (SMTC), la misma que alimenta la notificación de multimedia: título, artista, app y estado, con play/pausa/anterior/siguiente reales. Los altavoces dibujados, el icono del dial y un ecualizador se animan mientras suena algo. |
+| **Multimedia del PC** | Detecta la sesión multimedia activa de Windows (SMTC), la misma que alimenta la notificación de multimedia: título, artista, app y estado, con play/pausa/anterior/siguiente reales. |
+| **Visualizador real** | Captura el audio que está sonando en la salida predeterminada (WASAPI loopback) y calcula un espectro FFT de 12 bandas. Las barras bailan con la canción; el subwoofer, los satélites y el icono del dial se mueven según graves, medios y energía. |
 | **Diagnóstico de enlace** | Estado A2DP, salida actual, caídas de hoy, última caída y log de actividad. |
 | **Auto-reparación** | Toggles de auto-reparar A2DP y devolver la salida al Z407; botón **REPARAR AUDIO**. |
 | **Energía USB** | Muestra y permite activar/desactivar la suspensión selectiva USB del plan de energía (causa conocida de cortes en radios Intel). |
@@ -88,6 +89,7 @@ El informe de diagnóstico del corte de audio y las pruebas realizadas están en
 | `--avrcp` | Prueba experimental de lectura/escritura del volumen real por AVRCP. |
 | `--classic` | Estado del dispositivo Bluetooth clásico vía WinRT (`classic.log`). |
 | `--media` | Lista las sesiones multimedia de Windows (SMTC) con título, artista, app y estado (`media.log`). |
+| `--spectrum` | Comprueba la captura loopback y los niveles del espectro de 12 bandas durante ~2 s (`spectrum.log`). |
 | `--set-default <nombre>` | Fija como salida predeterminada la primera salida activa cuyo nombre contenga el texto. |
 
 ## Mapa del proyecto
@@ -104,6 +106,7 @@ Z407Control/
 │  ├─ BluetoothAudioRepair.cs       A2DP clásico, interop bthprops, helper elevado
 │  ├─ ClassicLinkMonitor.cs         Estado pasivo del enlace Bluetooth clásico vía WinRT
 │  ├─ MediaSessionService.cs        Sesión multimedia de Windows (SMTC): metadatos y controles
+│  ├─ AudioSpectrumService.cs       Captura WASAPI loopback + FFT de 12 bandas para el visualizador
 │  ├─ SettingsService.cs            settings.json en %APPDATA%\Z407Studio
 │  ├─ ActivityLog.cs                Log visual + archivo diario
 │  ├─ StartupService.cs             Inicio con Windows y PowerTweaks (suspensión selectiva USB)
@@ -142,6 +145,7 @@ Respuesta: `b84ac9c6-29c5-46d4-bba1-9d534784330f`
 - **Volumen real:** el Z407 no responde lecturas absolutas por GATT fdc2, pero expone AVRCP Absolute Volume en Windows. La app lee el volumen real del endpoint A2DP (`Auriculares (Logi Z407)`) y lo muestra en vivo (32 pasos de hardware); los comandos BLE `8002`/`8003` mueven ese mismo nivel real. Por eso no se usan como sonda de enlace: cualquier cambio de volumen dispara el OSD de Windows.
 - **Graves:** el Z407 no informa los graves por BLE (solo acks `C000`/`C001`). La barra de 16 niveles es estimada; los botones **Mín / Máx** llevan el dial físico al extremo y fijan el origen/tope de la escala.
 - **Multimedia:** la app usa `GlobalSystemMediaTransportControlsSessionManager` (SMTC), la misma fuente que la notificación de multimedia de Windows. Muestra la sesión activa y controla el reproductor sin simular teclas; si no hay sesión, cae a las teclas multimedia clásicas.
+- **Visualizador:** NAudio 3.4 (`WasapiRecorderBuilder.WithLoopbackCapture()`) captura el mix de la salida predeterminada de Windows; se analiza con FFT de 2048 muestras y ventana Hann en 12 bandas logarítmicas (42 Hz–14 kHz), con ataque rápido y caída exponencial. No guarda audio a disco. Si cambia la salida predeterminada, la captura se reinicia sola. Las barras muestran el espectro; el cono del subwoofer sigue los graves, los satélites medios/agudos y el icono del dial la energía total.
 - **El slider del PC** controla el volumen de la **salida predeterminada actual** de Windows. Si el Z407 no es la salida predeterminada, usa el botón **Usar Z407**.
 - **Una sola conexión BLE:** el servicio GATT `fdc2` del Z407 admite un único central conectado; no lo controles a la vez desde dos instancias o dos apps.
 - **Interfaz:** tipografías oficiales de Logitech (`BrownPro` / `BrownLogitechPan`) incrustadas como recursos en `Assets\Fonts`, paleta oscura con acento cian, animaciones de intro, volumen, barras de graves y LEDs.
