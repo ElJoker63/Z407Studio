@@ -45,6 +45,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains("--media", StringComparer.OrdinalIgnoreCase))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var text = await MediaSessionService.ProbeAsync();
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "media.log"), text);
+            Shutdown(0);
+            return;
+        }
+
         if (e.Args.Contains("--classic", StringComparer.OrdinalIgnoreCase))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

@@ -27,6 +27,7 @@ namespace Z407Control;
 public partial class MainWindow : Window
 {
     private readonly Z407BleClient _ble = new();
+    private readonly MediaSessionService _media = new();
     private readonly AppSettings _settings;
     private readonly ActivityLog _log;
     private readonly ObservableCollection<LogEntry> _recentLogs = new();
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     private bool _exiting;
     private bool _trayHintShown;
     private bool _speakerPlaying;
+    private bool _mediaAnimating;
 
     private int _selectedVolume;
     private int _selectedBass;
@@ -167,6 +169,125 @@ public partial class MainWindow : Window
         });
     }
 
+    // ── Multimedia de Windows (SMTC) ────────────────────────────────────────
+    private void OnMediaChanged()
+    {
+        Dispatcher.BeginInvoke(new Action(UpdateMediaUi));
+    }
+
+    private void UpdateMediaUi()
+    {
+        if (!_uiReady)
+            return;
+
+        var media = _media.Current;
+        bool has = media.HasSession;
+
+        MediaTitleText.Text = has && !string.IsNullOrWhiteSpace(media.Title)
+            ? media.Title
+            : "Sin reproducción";
+        MediaSubText.Text = has ? media.Subtitle : "Windows no reporta multimedia";
+        MediaTitleText.Foreground = has ? Res("TextBrush") : Res("MutedBrush");
+        MediaEq.Opacity = has ? 1.0 : 0.35;
+
+        PcPlayIcon.Text = media.IsPlaying ? "\uE769" : "\uE768";
+        PcPlayButton.ToolTip = media.IsPlaying
+            ? "Pausar (reproductor del PC)"
+            : "Reproducir (reproductor del PC)";
+        PcPrevButton.IsEnabled = !has || media.CanPrevious;
+        PcNextButton.IsEnabled = !has || media.CanNext;
+        PcPlayButton.IsEnabled = !has || media.CanPlayPause;
+
+        ApplyMediaAnimation(media.IsPlaying);
+    }
+
+    /// <summary>Anima los drivers del dibujo, el icono del dial y el ecualizador solo mientras suena algo.</summary>
+    private void ApplyMediaAnimation(bool playing)
+    {
+        if (playing == _mediaAnimating)
+            return;
+
+        _mediaAnimating = playing;
+
+        if (playing)
+        {
+            PulseScale(SatDriverLScale, 1.0, 1.10, 620, 0);
+            PulseScale(SatDriverRScale, 1.0, 1.10, 620, 130);
+            PulseScale(SubConeScale, 1.0, 1.035, 900, 0);
+            PulseScale(DialSpeakerScale, 1.0, 1.18, 520, 0);
+            PulseEq();
+            AnimatePulse(SatLedL, 0.35, 1.0, 620);
+            AnimatePulse(SatLedR, 0.35, 1.0, 620);
+            AnimatePulse(SubLed, 0.5, 1.0, 780);
+        }
+        else
+        {
+            StopScale(SatDriverLScale);
+            StopScale(SatDriverRScale);
+            StopScale(SubConeScale);
+            StopScale(DialSpeakerScale);
+            StopEq();
+            AnimatePulse(SatLedL, 0.3, 1.0, 1700);
+            AnimatePulse(SatLedR, 0.3, 1.0, 1700);
+            AnimatePulse(SubLed, 0.4, 1.0, 2100);
+        }
+    }
+
+    private static void PulseScale(ScaleTransform scale, double from, double to, int milliseconds, int delayMs)
+    {
+        var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            BeginTime = TimeSpan.FromMilliseconds(delayMs),
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+    }
+
+    private static void StopScale(ScaleTransform scale)
+    {
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        scale.ScaleX = 1;
+        scale.ScaleY = 1;
+    }
+
+    private void PulseEq()
+    {
+        PulseBar(MediaBar1Scale, 0.2, 1.0, 460, 0);
+        PulseBar(MediaBar2Scale, 0.3, 0.9, 380, 90);
+        PulseBar(MediaBar3Scale, 0.2, 0.85, 520, 40);
+        PulseBar(MediaBar4Scale, 0.3, 1.0, 430, 150);
+    }
+
+    private static void PulseBar(ScaleTransform scale, double from, double to, int milliseconds, int delayMs)
+    {
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                BeginTime = TimeSpan.FromMilliseconds(delayMs),
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            });
+    }
+
+    private void StopEq()
+    {
+        StopBar(MediaBar1Scale, 0.25);
+        StopBar(MediaBar2Scale, 0.4);
+        StopBar(MediaBar3Scale, 0.3);
+        StopBar(MediaBar4Scale, 0.5);
+    }
+
+    private static void StopBar(ScaleTransform scale, double value)
+    {
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        scale.ScaleY = value;
+    }
+
     // ── Ciclo de vida ───────────────────────────────────────────────────────
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -196,6 +317,10 @@ public partial class MainWindow : Window
         _ble.StateChanged += OnBleStateChanged;
         _bleTask = Task.Run(() => _ble.RunAsync(_cts.Token));
         _ = InitClassicLinkMonitorAsync();
+
+        _media.Changed += OnMediaChanged;
+        _ = _media.StartAsync();
+        UpdateMediaUi();
 
         RefreshPowerUi();
         SetupTray();
@@ -233,6 +358,7 @@ public partial class MainWindow : Window
         _trayIcon = null;
         try { _classicLink?.Dispose(); } catch { }
         _classicLink = null;
+        try { _media.Dispose(); } catch { }
         _ble.Dispose();
         _cts.Dispose();
         base.OnClosed(e);
@@ -1360,17 +1486,36 @@ public partial class MainWindow : Window
         CoreAudioService.TrySetMasterVolume((float)(value / 100.0));
     }
 
-    private void PcMedia_Click(object sender, RoutedEventArgs e)
+    private async void PcMedia_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string tag)
             return;
 
-        switch (tag)
+        bool handled = false;
+        if (_media.Current.HasSession)
         {
-            case "prev": MediaKeys.PrevTrack(); break;
-            case "next": MediaKeys.NextTrack(); break;
-            default: MediaKeys.PlayPause(); break;
+            handled = tag switch
+            {
+                "prev" => await _media.PreviousAsync(),
+                "next" => await _media.NextAsync(),
+                _ => await _media.TogglePlayPauseAsync()
+            };
         }
+
+        // Sin sesión SMTC (o control no soportado): teclas multimedia clásicas.
+        if (!handled)
+        {
+            switch (tag)
+            {
+                case "prev": MediaKeys.PrevTrack(); break;
+                case "next": MediaKeys.NextTrack(); break;
+                default: MediaKeys.PlayPause(); break;
+            }
+        }
+
+        await Task.Delay(180);
+        await _media.RefreshAsync();
+        UpdateMediaUi();
     }
 
     private void BtnUsbPower_Click(object sender, RoutedEventArgs e)
@@ -1421,6 +1566,10 @@ public partial class MainWindow : Window
         sb.AppendLine($"Desvío de salida predeterminada activo={_defaultDriftSince.HasValue}; enlace clásico={( _classicLink?.IsConnected?.ToString() ?? "sin lectura")}; enlace clásico caído desde={_classicLostSince?.ToString("HH:mm:ss") ?? "—"}");
         sb.AppendLine($"Suspensión selectiva USB AC: {PowerTweaks.IsUsbSelectiveSuspendEnabledAc()}");
         sb.AppendLine($"AutoHeal={_settings.AutoHeal} RestoreDefault={_settings.RestoreDefaultOutput}");
+        var media = _media.Current;
+        sb.AppendLine(media.HasSession
+            ? $"Multimedia: '{media.Title}' — {media.Subtitle} ({(media.IsPlaying ? "reproduciendo" : "en pausa")})"
+            : "Multimedia: sin sesión SMTC activa");
         sb.AppendLine();
         sb.Append(_log.BuildPlainText());
 
