@@ -1,10 +1,10 @@
 # Z407 Studio
 
-Aplicación de escritorio nativa para Windows que controla el sistema de altavoces **Logitech Z407** por Bluetooth LE, muestra su **volumen real** (32 pasos de hardware vía AVRCP), cambia su entrada de audio, muestra la **multimedia que suena en Windows** (SMTC) y mantiene viva la salida Bluetooth Classic (A2DP) con auto-reparación silenciosa de los cortes.
+Aplicación de escritorio nativa para Windows que controla el sistema de altavoces **Logitech Z407** por Bluetooth LE, muestra su **volumen real** (32 pasos de hardware vía AVRCP), cambia su entrada de audio, muestra la **multimedia que suena en Windows** (SMTC), mantiene viva la salida Bluetooth Classic (A2DP) con auto-reparación silenciosa de los cortes y se **actualiza sola desde GitHub Releases**.
 
 Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para Windows 10/11 x64.
 
-![Z407 Studio](Assets/preview.png?v=5)
+![Z407 Studio](Assets/preview.png?v=6)
 
 ## Características
 
@@ -21,7 +21,8 @@ Construida desde cero en **C# / WPF (.NET 10)** como un único ejecutable para W
 | **Diagnóstico de enlace** | Estado A2DP, salida actual, caídas de hoy, última caída y log de actividad. |
 | **Auto-reparación** | Toggles de auto-reparar A2DP y devolver la salida al Z407; botón **REPARAR AUDIO**. |
 | **Energía USB** | Muestra y permite activar/desactivar la suspensión selectiva USB del plan de energía (causa conocida de cortes en radios Intel). |
-| **Bandeja** | Cerrar guarda en bandeja; doble clic o segunda instancia reabre. Menú con volumen, play/pausa, reparar, inicio con Windows, reset de fábrica y salida. |
+| **Bandeja** | Cerrar guarda en bandeja; doble clic o segunda instancia reabre. Menú con volumen, play/pausa, reparar, inicio con Windows, buscar actualizaciones, reset de fábrica y salida. |
+| **Actualizaciones** | Comprueba GitHub Releases al arrancar y cada 12 h. Si hay versión nueva muestra un aviso para **actualizar ahora** o **aplazar** 12 h; si está en la bandeja avisa con una notificación y deja la entrada «Actualización vX disponible…» en el menú. La descarga verifica el SHA-256 y reemplaza el `.exe` reiniciándose sola. |
 | **Registro** | Log visual + archivo diario en `%LOCALAPPDATA%\Z407Studio\logs\` y botón **Copiar diagnóstico**. |
 
 ## Descargar
@@ -90,6 +91,7 @@ El informe de diagnóstico del corte de audio y las pruebas realizadas están en
 | `--classic` | Estado del dispositivo Bluetooth clásico vía WinRT (`classic.log`). |
 | `--media` | Lista las sesiones multimedia de Windows (SMTC) con título, artista, app y estado (`media.log`). |
 | `--spectrum` | Comprueba la captura loopback y los niveles del espectro de 12 bandas durante ~2 s (`spectrum.log`). |
+| `--update-check` | Consulta la última release de GitHub, la compara con la versión actual y escribe el resultado en `update.log`. |
 | `--set-default <nombre>` | Fija como salida predeterminada la primera salida activa cuyo nombre contenga el texto. |
 
 ## Mapa del proyecto
@@ -98,7 +100,8 @@ El informe de diagnóstico del corte de audio y las pruebas realizadas están en
 Z407Control/
 ├─ App.xaml / App.xaml.cs           Instancia única, modo --tray, argumentos de diagnóstico y helper --repair-a2dp
 ├─ MainWindow.xaml                  UI WPF (panel de dispositivo, volumen, graves, salida, actividad)
-├─ MainWindow.xaml.cs               Estado, polling, animaciones, auto-reparación, bandeja
+├─ MainWindow.xaml.cs               Estado, polling, animaciones, auto-reparación, bandeja y actualizaciones
+├─ UpdateDialog.xaml / .xaml.cs     Aviso de nueva versión: notas, progreso, actualizar ahora o aplazar
 ├─ Themes/Styles.xaml               Paleta, plantillas de botones, toggle switches, slider y tipografía
 ├─ Services/
 │  ├─ Z407BleClient.cs              GATT BLE WinRT: escaneo, handshake y comandos
@@ -107,6 +110,7 @@ Z407Control/
 │  ├─ ClassicLinkMonitor.cs         Estado pasivo del enlace Bluetooth clásico vía WinRT
 │  ├─ MediaSessionService.cs        Sesión multimedia de Windows (SMTC): metadatos y controles
 │  ├─ AudioSpectrumService.cs       Captura WASAPI loopback + FFT de 12 bandas para el visualizador
+│  ├─ UpdateService.cs              GitHub Releases, descarga con SHA-256 y auto-reemplazo del .exe
 │  ├─ SettingsService.cs            settings.json en %APPDATA%\Z407Studio
 │  ├─ ActivityLog.cs                Log visual + archivo diario
 │  ├─ StartupService.cs             Inicio con Windows y PowerTweaks (suspensión selectiva USB)
@@ -146,6 +150,7 @@ Respuesta: `b84ac9c6-29c5-46d4-bba1-9d534784330f`
 - **Graves:** el Z407 no informa los graves por BLE (solo acks `C000`/`C001`). La barra de 16 niveles es estimada; los botones **Mín / Máx** llevan el dial físico al extremo y fijan el origen/tope de la escala.
 - **Multimedia:** la app usa `GlobalSystemMediaTransportControlsSessionManager` (SMTC), la misma fuente que la notificación de multimedia de Windows. Muestra la sesión activa y controla el reproductor sin simular teclas; si no hay sesión, cae a las teclas multimedia clásicas.
 - **Visualizador:** NAudio 3.4 (`WasapiRecorderBuilder.WithLoopbackCapture()`) captura el mix de la salida predeterminada de Windows; se analiza con FFT de 2048 muestras y ventana Hann en 12 bandas logarítmicas (42 Hz–14 kHz), con ataque rápido y caída exponencial. No guarda audio a disco. Si cambia la salida predeterminada, la captura se reinicia sola. Las barras muestran el espectro; el cono del subwoofer sigue los graves, los satélites medios/agudos y el icono del dial la energía total.
+- **Actualizaciones:** al arrancar y cada 12 h consulta `https://api.github.com/repos/ElJoker63/Z407Studio/releases/latest`. Si el tag `vX.Y.Z` es mayor que la versión del ensamblado, muestra el aviso (o notificación en bandeja si la ventana está oculta), descarga `Z407Studio.exe` a `%LOCALAPPDATA%\Z407Studio\updates\`, compara su SHA-256 con el asset `.sha256` de la release y lanza un script oculto de PowerShell que espera a que la app cierre, sustituye el `.exe` y la vuelve a abrir. «Más tarde» guarda `PostponedUpdateTag` / `PostponedUpdateUntilUtc` y no vuelve a avisar hasta 12 h después (o hasta que se pulse «Buscar actualizaciones»). Si la carpeta de la app no permite escritura, el diálogo lo indica y ofrece abrir la release en GitHub.
 - **El slider del PC** controla el volumen de la **salida predeterminada actual** de Windows. Si el Z407 no es la salida predeterminada, usa el botón **Usar Z407**.
 - **Una sola conexión BLE:** el servicio GATT `fdc2` del Z407 admite un único central conectado; no lo controles a la vez desde dos instancias o dos apps.
 - **Interfaz:** tipografías oficiales de Logitech (`BrownPro` / `BrownLogitechPan`) incrustadas como recursos en `Assets\Fonts`, paleta oscura con acento cian, animaciones de intro, volumen, barras de graves y LEDs.

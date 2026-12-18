@@ -55,6 +55,14 @@ public partial class MainWindow : Window
     private DispatcherTimer? _visTimer;
     private string? _visEndpointId;
 
+    private DispatcherTimer? _updateTimer;
+    private UpdateInfo? _pendingUpdate;
+    private UpdateDialog? _updateDialog;
+    private WinForms.ToolStripMenuItem? _trayUpdateItem;
+    private bool _updateCheckRunning;
+    private bool _updateInstalling;
+    private string? _updateNotifiedTag;
+
     private int _selectedVolume;
     private int _selectedBass;
     private string _selectedInput;
@@ -335,6 +343,11 @@ public partial class MainWindow : Window
         _timer.Tick += async (_, __) => await RefreshAsync();
         _timer.Start();
 
+        _updateTimer = new DispatcherTimer { Interval = UpdateService.CheckInterval };
+        _updateTimer.Tick += async (_, __) => await CheckForUpdatesAsync(manual: false);
+        _updateTimer.Start();
+        _ = CheckForUpdatesAsync(manual: false);
+
         UpdateBleUi();
         await RefreshAsync();
     }
@@ -355,6 +368,8 @@ public partial class MainWindow : Window
         _timer?.Stop();
         _visTimer?.Stop();
         _visTimer = null;
+        _updateTimer?.Stop();
+        _updateTimer = null;
         _cts.Cancel();
         if (_tray is not null)
         {
@@ -501,6 +516,10 @@ public partial class MainWindow : Window
             var openItem = new WinForms.ToolStripMenuItem("Abrir Z407 Studio");
             openItem.Click += (_, __) => Dispatcher.BeginInvoke(new Action(ShowFromTray));
             menu.Items.Add(openItem);
+
+            _trayUpdateItem = new WinForms.ToolStripMenuItem("Actualización disponible…") { Visible = false };
+            _trayUpdateItem.Click += (_, __) => Dispatcher.BeginInvoke(new Action(OpenPendingUpdate));
+            menu.Items.Add(_trayUpdateItem);
             menu.Items.Add(new WinForms.ToolStripSeparator());
 
             menu.Items.Add("Volumen +", null, (_, __) => Dispatcher.BeginInvoke(new Action(() => _ = SendVolumeAsync(true))));
@@ -544,6 +563,10 @@ public partial class MainWindow : Window
             menu.Items.Add(_trayUsbItem);
             menu.Items.Add(new WinForms.ToolStripSeparator());
 
+            var checkUpdatesItem = new WinForms.ToolStripMenuItem("Buscar actualizaciones");
+            checkUpdatesItem.Click += (_, __) => Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
+            menu.Items.Add(checkUpdatesItem);
+
             var resetItem = new WinForms.ToolStripMenuItem("Reiniciar Z407 de fábrica…");
             resetItem.Click += (_, __) => Dispatcher.BeginInvoke(new Action(ConfirmFactoryReset));
             menu.Items.Add(resetItem);
@@ -572,11 +595,178 @@ public partial class MainWindow : Window
                 ContextMenuStrip = menu
             };
             _tray.DoubleClick += (_, __) => Dispatcher.BeginInvoke(new Action(ShowFromTray));
+            _tray.BalloonTipClicked += (_, __) => Dispatcher.BeginInvoke(new Action(OpenPendingUpdate));
         }
         catch
         {
             // la app funciona igual sin bandeja
         }
+    }
+
+    // ── Actualizaciones (GitHub Releases) ───────────────────────────────────
+    private bool IsHiddenToTray()
+    {
+        return !IsVisible || WindowState == WindowState.Minimized;
+    }
+
+    private bool IsUpdatePostponed(string tag)
+    {
+        return string.Equals(_settings.PostponedUpdateTag, tag, StringComparison.OrdinalIgnoreCase)
+            && _settings.PostponedUpdateUntilUtc is DateTime until
+            && until > DateTime.UtcNow;
+    }
+
+    private void SetTrayUpdateItem(UpdateInfo? info)
+    {
+        if (_trayUpdateItem is null)
+            return;
+
+        if (info is null)
+        {
+            _trayUpdateItem.Visible = false;
+            return;
+        }
+
+        _trayUpdateItem.Text = $"Actualización {info.Tag} disponible…";
+        _trayUpdateItem.Visible = true;
+    }
+
+    private void ShowTrayBalloon(string title, string text, WinForms.ToolTipIcon icon = WinForms.ToolTipIcon.Info)
+    {
+        try { _tray?.ShowBalloonTip(4000, title, text, icon); } catch { }
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_updateCheckRunning || _exiting || _updateInstalling)
+            return;
+
+        _updateCheckRunning = true;
+        try
+        {
+            var info = await UpdateService.CheckAsync();
+            if (info is null)
+            {
+                _pendingUpdate = null;
+                _updateNotifiedTag = null;
+                SetTrayUpdateItem(null);
+
+                if (manual)
+                {
+                    _log.Add(LogLevel.Info, $"Z407 Studio v{AppVersion()} está al día.");
+                    if (IsHiddenToTray())
+                        ShowTrayBalloon("Z407 Studio", $"Ya tienes la última versión (v{AppVersion()}).");
+                }
+                return;
+            }
+
+            if (_pendingUpdate?.Tag != info.Tag)
+                _updateNotifiedTag = null;
+            _pendingUpdate = info;
+            SetTrayUpdateItem(info);
+
+            if (!manual && IsUpdatePostponed(info.Tag))
+                return;
+
+            _log.Add(LogLevel.Info, $"Nueva versión disponible: {info.Tag} (actual v{AppVersion()}).");
+
+            if (IsHiddenToTray())
+                NotifyUpdateInTray(info);
+            else
+                ShowUpdateDialog(info);
+        }
+        catch (Exception ex)
+        {
+            if (manual)
+            {
+                _log.Add(LogLevel.Warn, $"No se pudo comprobar actualizaciones: {ex.Message}");
+                if (IsHiddenToTray())
+                    ShowTrayBalloon("Z407 Studio", "No se pudo comprobar si hay actualizaciones.", WinForms.ToolTipIcon.Warning);
+            }
+        }
+        finally
+        {
+            _updateCheckRunning = false;
+        }
+    }
+
+    private void NotifyUpdateInTray(UpdateInfo info)
+    {
+        if (_tray is null || _updateNotifiedTag == info.Tag)
+            return;
+
+        _updateNotifiedTag = info.Tag;
+        try
+        {
+            _tray.ShowBalloonTip(10000, "Z407 Studio",
+                $"Nueva versión {info.Tag} disponible. Haz clic para actualizar ahora o aplazarla.",
+                WinForms.ToolTipIcon.Info);
+        }
+        catch
+        {
+            // sin notificación disponible; el menú de bandeja sigue mostrando la actualización
+        }
+    }
+
+    private void OpenPendingUpdate()
+    {
+        if (_pendingUpdate is not null)
+        {
+            ShowUpdateDialog(_pendingUpdate);
+            return;
+        }
+
+        _ = CheckForUpdatesAsync(manual: true);
+    }
+
+    private void ShowUpdateDialog(UpdateInfo info)
+    {
+        if (_updateDialog is not null)
+        {
+            if (_updateDialog.WindowState == WindowState.Minimized)
+                _updateDialog.WindowState = WindowState.Normal;
+            _updateDialog.Activate();
+            return;
+        }
+
+        var dialog = new UpdateDialog(info);
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            dialog.Owner = this;
+        }
+        _updateDialog = dialog;
+        dialog.Postponed += OnUpdatePostponed;
+        dialog.RestartRequested += OnUpdateRestartRequested;
+        dialog.Closed += (_, __) =>
+        {
+            if (ReferenceEquals(_updateDialog, dialog))
+                _updateDialog = null;
+        };
+        dialog.Show();
+    }
+
+    private void OnUpdatePostponed(UpdateInfo info)
+    {
+        _settings.PostponedUpdateTag = info.Tag;
+        _settings.PostponedUpdateUntilUtc = DateTime.UtcNow.Add(UpdateService.CheckInterval);
+        SettingsService.Save(_settings);
+        _updateNotifiedTag = null;
+
+        SetTrayUpdateItem(info);
+        var local = DateTime.Now.Add(UpdateService.CheckInterval);
+        _log.Add(LogLevel.Info, $"Actualización {info.Tag} aplazada; se volverá a avisar a las {local:HH:mm}.");
+    }
+
+    private void OnUpdateRestartRequested()
+    {
+        _updateInstalling = true;
+        _exiting = true;
+        _settings.PostponedUpdateTag = null;
+        _settings.PostponedUpdateUntilUtc = null;
+        SettingsService.Save(_settings);
+        _log.Add(LogLevel.Good, $"Actualización {_pendingUpdate?.Tag ?? "nueva"} verificada; aplicando y reiniciando Z407 Studio…");
+        Close();
     }
 
     private void ConfirmFactoryReset()

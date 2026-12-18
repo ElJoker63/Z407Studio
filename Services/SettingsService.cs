@@ -15,6 +15,8 @@ public sealed class AppSettings
     public int SpeakerVolume { get; set; } = 50;
     public int BassLevel { get; set; } = 8;
     public string LastInput { get; set; } = "bluetooth";
+    public string? PostponedUpdateTag { get; set; }
+    public DateTime? PostponedUpdateUntilUtc { get; set; }
 }
 
 public static class SettingsService

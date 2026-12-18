@@ -63,6 +63,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains("--update-check", StringComparer.OrdinalIgnoreCase))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var text = await UpdateService.ProbeAsync();
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "update.log"), text);
+            Shutdown(0);
+            return;
+        }
+
         if (e.Args.Contains("--classic", StringComparer.OrdinalIgnoreCase))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
