@@ -23,6 +23,8 @@ public static class AudioProbe
         W($"Z407Volume={F(snap.Z407Volume)} Z407Muted={snap.Z407Muted}");
         W($"DefaultEndpointRegistryState={CoreAudioService.GetEndpointRegistryState(snap.DefaultEndpointId)}");
         W($"Z407EndpointRegistryState={CoreAudioService.GetEndpointRegistryState(snap.Z407EndpointId)}");
+        var radioPower = BluetoothRadioPower.Read();
+        W($"BluetoothRadioPowerSaving supported={radioPower.Supported} enabled={radioPower.PowerSavingEnabled} device='{radioPower.DeviceName}'");
 
         // Muestreo de picos durante 3 s para ver si Windows está enviando audio.
         float peakDefault = 0f, peakZ407 = 0f;

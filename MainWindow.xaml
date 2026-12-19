@@ -606,17 +606,36 @@
                             <Border Height="1" Background="#1C2027" Margin="0,10,0,9"/>
 
                             <Grid>
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <TextBlock x:Name="UsbPowerText" Text="Suspensión selectiva USB: —"
-                                               FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="UsbPowerHint"
-                                               Text="Evita que Windows duerma el radio Intel y corte el audio."
-                                               Foreground="{StaticResource DimBrush}" FontSize="9.5" TextWrapping="Wrap"
-                                               Margin="0,2,0,0"/>
-                                </StackPanel>
-                                <Button x:Name="BtnUsbPower" Style="{StaticResource OutlineButton}" Content="Desactivar"
-                                        HorizontalAlignment="Right" VerticalAlignment="Center" Padding="8,3" FontSize="10"
-                                        Click="BtnUsbPower_Click"/>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0">
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock x:Name="RadioPowerText" Text="Ahorro de energía Bluetooth: —"
+                                                   FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Evita microcortes en auriculares y altavoces Bluetooth."
+                                                   Foreground="{StaticResource DimBrush}" FontSize="9.5" TextWrapping="Wrap"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <Button x:Name="BtnRadioPower" Style="{StaticResource OutlineButton}" Content="Desactivar"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Padding="8,3" FontSize="10"
+                                            Click="BtnRadioPower_Click"/>
+                                </Grid>
+
+                                <Grid Grid.Row="1" Margin="0,8,0,0">
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock x:Name="UsbPowerText" Text="Suspensión selectiva USB: —"
+                                                   FontSize="10.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="UsbPowerHint" Text="Plan de energía en corriente alterna."
+                                                   Foreground="{StaticResource DimBrush}" FontSize="9" TextWrapping="Wrap"
+                                                   Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                    <Button x:Name="BtnUsbPower" Style="{StaticResource OutlineButton}" Content="Desactivar"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Padding="7,2" FontSize="9.5"
+                                            Click="BtnUsbPower_Click"/>
+                                </Grid>
                             </Grid>
                         </StackPanel>
                     </Border>

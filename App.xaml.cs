@@ -107,6 +107,13 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains("--bt-radio-power", StringComparer.OrdinalIgnoreCase))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(RunRadioPowerHelper(e.Args));
+            return;
+        }
+
         var startInTray = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
 
         // Una sola instancia: dos conexiones BLE simultáneas compiten por el Z407.
@@ -182,6 +189,38 @@ public partial class App : Application
         }
     }
 
+    private static int RunRadioPowerHelper(string[] args)
+    {
+        try
+        {
+            var index = Array.FindIndex(args, a => a.Equals("--bt-radio-power", StringComparison.OrdinalIgnoreCase));
+            if (index < 0 || index + 1 >= args.Length)
+                return 2;
+
+            if (!int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var raw) ||
+                (raw != 0 && raw != 1))
+                return 3;
+
+            bool enabled = raw == 1;
+            bool ok = BluetoothRadioPower.SetPowerSaving(enabled, out var error);
+            try
+            {
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "radio-power.log"),
+                    $"enabled={enabled} ok={ok} error={error}");
+            }
+            catch
+            {
+                // log de diagnóstico opcional
+            }
+
+            return ok ? 0 : 4;
+        }
+        catch
+        {
+            return 5;
+        }
+    }
+
     private static async Task RunProbeAsync()
     {
         var logPath = Path.Combine(AppContext.BaseDirectory, "probe.log");
@@ -228,6 +267,8 @@ public partial class App : Application
             sb.AppendLine($"  Z407EndpointId={snap.Z407EndpointId}");
             sb.AppendLine($"  DefaultEndpointId={snap.DefaultEndpointId}");
             sb.AppendLine($"USB selective suspend AC={PowerTweaks.IsUsbSelectiveSuspendEnabledAc()}");
+            var radioPower = BluetoothRadioPower.Read();
+            sb.AppendLine($"Bluetooth radio power saving supported={radioPower.Supported} enabled={radioPower.PowerSavingEnabled} device='{radioPower.DeviceName}'");
 
             cts.Cancel();
             try { await run; } catch { }

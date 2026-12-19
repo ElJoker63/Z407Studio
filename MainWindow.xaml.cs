@@ -41,7 +41,10 @@ public partial class MainWindow : Window
     private Task? _bleTask;
     private WinForms.NotifyIcon? _tray;
     private WinForms.ToolStripMenuItem? _trayStartupItem;
+    private WinForms.ToolStripMenuItem? _trayRadioItem;
     private WinForms.ToolStripMenuItem? _trayUsbItem;
+    private RadioPowerInfo _radioPower = new(false, false, string.Empty, string.Empty);
+    private bool _radioPowerChanging;
     private Drawing.Icon? _trayIcon;
 
     private bool _uiReady;
@@ -549,6 +552,11 @@ public partial class MainWindow : Window
             };
             menu.Items.Add(_trayStartupItem);
 
+            _trayRadioItem = new WinForms.ToolStripMenuItem("Desactivar ahorro de energía Bluetooth");
+            _trayRadioItem.Click += (_, __) =>
+                Dispatcher.BeginInvoke(new Action(() => { _ = ToggleRadioPowerAsync(); }));
+            menu.Items.Add(_trayRadioItem);
+
             _trayUsbItem = new WinForms.ToolStripMenuItem("Desactivar ahorro de energía USB");
             _trayUsbItem.Click += (_, __) =>
             {
@@ -586,6 +594,11 @@ public partial class MainWindow : Window
             {
                 if (_trayStartupItem is not null)
                     _trayStartupItem.Checked = StartupService.IsEnabled();
+                if (_trayRadioItem is not null)
+                {
+                    _trayRadioItem.Enabled = _radioPower.Supported;
+                    _trayRadioItem.Checked = _radioPower.Supported && !_radioPower.PowerSavingEnabled;
+                }
                 if (_trayUsbItem is not null)
                 {
                     var usb = PowerTweaks.IsUsbSelectiveSuspendEnabledAc();
@@ -1442,6 +1455,39 @@ public partial class MainWindow : Window
     // ── Diagnóstico de energía ──────────────────────────────────────────────
     private void RefreshPowerUi()
     {
+        RefreshRadioPowerUi();
+        RefreshUsbPowerUi();
+    }
+
+    private void RefreshRadioPowerUi()
+    {
+        _radioPower = BluetoothRadioPower.Read();
+        if (!_radioPower.Supported)
+        {
+            RadioPowerText.Text = "Ahorro de energía Bluetooth: no disponible";
+            RadioPowerText.Foreground = Res("MutedBrush");
+            BtnRadioPower.IsEnabled = false;
+            BtnRadioPower.Content = "Cambiar";
+            return;
+        }
+
+        if (_radioPower.PowerSavingEnabled)
+        {
+            RadioPowerText.Text = "Ahorro de energía Bluetooth: activado";
+            RadioPowerText.Foreground = Res("AccentBrush");
+            BtnRadioPower.Content = "Desactivar";
+        }
+        else
+        {
+            RadioPowerText.Text = "Ahorro de energía Bluetooth: desactivado";
+            RadioPowerText.Foreground = Res("GoodBrush");
+            BtnRadioPower.Content = "Reactivar";
+        }
+        BtnRadioPower.IsEnabled = true;
+    }
+
+    private void RefreshUsbPowerUi()
+    {
         var enabled = PowerTweaks.IsUsbSelectiveSuspendEnabledAc();
         if (enabled is null)
         {
@@ -1819,6 +1865,42 @@ public partial class MainWindow : Window
         UpdateMediaUi();
     }
 
+    private void BtnRadioPower_Click(object sender, RoutedEventArgs e)
+    {
+        _ = ToggleRadioPowerAsync();
+    }
+
+    private async Task ToggleRadioPowerAsync()
+    {
+        if (!_radioPower.Supported || _radioPowerChanging)
+            return;
+
+        _radioPowerChanging = true;
+        BtnRadioPower.IsEnabled = false;
+        BtnRadioPower.Content = "Aplicando…";
+
+        try
+        {
+            bool newValue = !_radioPower.PowerSavingEnabled;
+            var (ok, error) = await BluetoothRadioPower.SetElevatedAsync(newValue);
+            if (!ok)
+            {
+                _log.Add(LogLevel.Error, error);
+                return;
+            }
+
+            if (newValue)
+                _log.Add(LogLevel.Warn, "Ahorro de energía Bluetooth reactivado (puede causar microcortes).");
+            else
+                _log.Add(LogLevel.Good, "Ahorro de energía Bluetooth desactivado: el radio no se dormirá.");
+        }
+        finally
+        {
+            _radioPowerChanging = false;
+            RefreshPowerUi();
+        }
+    }
+
     private void BtnUsbPower_Click(object sender, RoutedEventArgs e)
     {
         var current = PowerTweaks.IsUsbSelectiveSuspendEnabledAc();
@@ -1866,6 +1948,9 @@ public partial class MainWindow : Window
         sb.AppendLine($"Caídas hoy: {_dropsToday}; última: {_lastDropAt?.ToString("HH:mm:ss") ?? "—"}");
         sb.AppendLine($"Desvío de salida predeterminada activo={_defaultDriftSince.HasValue}; enlace clásico={( _classicLink?.IsConnected?.ToString() ?? "sin lectura")}; enlace clásico caído desde={_classicLostSince?.ToString("HH:mm:ss") ?? "—"}");
         sb.AppendLine($"Suspensión selectiva USB AC: {PowerTweaks.IsUsbSelectiveSuspendEnabledAc()}");
+        sb.AppendLine(_radioPower.Supported
+            ? $"Ahorro de energía Bluetooth: {(_radioPower.PowerSavingEnabled ? "activado" : "desactivado")} ({_radioPower.DeviceName})"
+            : "Ahorro de energía Bluetooth: no disponible");
         sb.AppendLine($"AutoHeal={_settings.AutoHeal} RestoreDefault={_settings.RestoreDefaultOutput}");
         var media = _media.Current;
         sb.AppendLine(media.HasSession
